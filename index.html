@@ -91,17 +91,15 @@ textarea{width:100%;min-height:150px;resize:vertical}.code{font-size:12px}.pill{
     <div class="actions">
       <button id="generate-bottom" class="primary" disabled>Generate download script</button>
     </div>
-    <p class="notice">The page creates a shell script; your browser cannot execute Terminal commands or run the script automatically. Download it, then use the command shown below.</p>
+    <p class="notice">The generated block uses a quoted EOF heredoc, then runs chmod and starts the downloader. Copy and paste the whole block into Terminal for an immediate start.</p>
     <div id="output-wrap" class="hidden">
-      <label class="small-label" for="script-output">Generated Bash script</label>
+      <label class="small-label" for="script-output">Paste this complete block into Terminal</label>
       <textarea id="script-output" class="code" spellcheck="false" readonly></textarea>
       <div class="actions">
         <button id="download-script" class="primary">Download .sh file</button>
-        <button id="copy-script">Copy script</button>
-        <button id="copy-command">Copy Terminal command</button>
+        <button id="copy-script">Copy Terminal block</button>
       </div>
-      <p class="small-label">Run in Terminal</p>
-      <textarea id="terminal-command" class="code" rows="2" readonly></textarea>
+      <p class="small-label">The block ends with chmod +x and immediate execution.</p>
     </div>
   </section>
   <p class="notice">File listings are read from the public Archive.org Metadata API. Restricted downloads may still require an Archive.org login session; an IA-S3 access key is not a substitute for the logged-in cookies used for restricted playback/download access.</p>
@@ -110,8 +108,8 @@ textarea{width:100%;min-height:150px;resize:vertical}.code{font-size:12px}.pill{
 (function(){
 "use strict";
 const $=id=>document.getElementById(id);
-const state={identifier:"",metadata:null,files:[],visible:[],selected:new Set(),scriptName:"download_archive.sh"};
-const els={url:$("item-url"),load:$("load"),generate:$("generate"),generateBottom:$("generate-bottom"),filter:$("filter"),preset:$("preset"),search:$("search"),originals:$("originals-only"),hidden:$("include-hidden"),files:$("files"),status:$("status"),stats:$("stats"),title:$("item-title"),id:$("item-id"),count:$("selection-count"),folder:$("folder"),scriptName:$("script-name"),delay:$("delay"),output:$("script-output"),outputWrap:$("output-wrap"),command:$("terminal-command")};
+const state={identifier:"",metadata:null,files:[],visible:[],selected:new Set(),scriptName:"download_archive.sh",scriptContents:""};
+const els={url:$("item-url"),load:$("load"),generate:$("generate"),generateBottom:$("generate-bottom"),filter:$("filter"),preset:$("preset"),search:$("search"),originals:$("originals-only"),hidden:$("include-hidden"),files:$("files"),status:$("status"),stats:$("stats"),title:$("item-title"),id:$("item-id"),count:$("selection-count"),folder:$("folder"),scriptName:$("script-name"),delay:$("delay"),output:$("script-output"),outputWrap:$("output-wrap")};
 
 function status(s){els.status.textContent=s||""}
 function fail(s){status("Error: "+s);els.stats.className="stats error"}
@@ -199,7 +197,7 @@ function makeScript(){
  chosen.forEach((f,i)=>{
   const url="https://archive.org/download/"+encodeURIComponent(state.identifier)+"/"+f.name.split("/").map(encodeURIComponent).join("/");
   lines.push('echo "['+(i+1)+'/'+chosen.length+'] '+f.name.replace(/["\\$`]/g,"\\$&")+'"');
-  lines.push("FILE_PATH="+ '"$OUT_DIR"/' + shellQuote(f.name));
+  lines.push("FILE_PATH="+'"$OUT_DIR"/'+shellQuote(f.name));
   lines.push('mkdir -p "$(dirname "$FILE_PATH")"');
   lines.push("curl --fail --location --retry 3 --retry-all-errors --continue-at - --output "+'"$FILE_PATH" '+shellQuote(url));
   lines.push('if [ "$?" -ne 0 ]; then echo "FAILED: '+f.name.replace(/["\\$`]/g,"\\$&")+'"; fi');
@@ -207,13 +205,21 @@ function makeScript(){
   lines.push("");
  });
  lines.push('echo "Download run finished. Files are in: $OUT_DIR"');
- lines.push('chmod +x "$0"');
  lines.push("");
- els.output.value=lines.join("\n");
  const scriptName=(els.scriptName.value.trim()||"download_archive.sh").replace(/[^A-Za-z0-9._-]/g,"_");
  state.scriptName=scriptName.endsWith(".sh")?scriptName:scriptName+".sh";
- els.command.value="chmod +x "+shellQuote(state.scriptName)+" && ./"+shellQuote(state.scriptName);
- els.outputWrap.classList.remove("hidden");status("Generated "+state.scriptName+" with "+chosen.length+" selected files.");
+ state.scriptContents=lines.join("\n");
+ els.output.value=[
+  "cat <<'EOF' > "+shellQuote(state.scriptName),
+  state.scriptContents,
+  "EOF",
+  "",
+  "chmod +x "+shellQuote(state.scriptName),
+  "./"+shellQuote(state.scriptName),
+  ""
+ ].join("\n");
+ els.outputWrap.classList.remove("hidden");
+ status("Generated Terminal-ready EOF block for "+state.scriptName+" with "+chosen.length+" selected files.");
 }
 function downloadText(text,filename){
  const blob=new Blob([text],{type:"text/x-shellscript;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
@@ -222,16 +228,25 @@ function downloadText(text,filename){
 async function copy(text){try{await navigator.clipboard.writeText(text);status("Copied to clipboard.");}catch(e){const t=document.createElement("textarea");t.value=text;document.body.append(t);t.select();document.execCommand("copy");t.remove();status("Copied to clipboard.");}}
 els.load.addEventListener("click",loadItem);
 els.url.addEventListener("keydown",e=>{if(e.key==="Enter")loadItem()});
+function syncUrlParameter(){
+ const next=new URL(window.location.href);
+ const value=els.url.value.trim();
+ if(value)next.searchParams.set("url",value);else next.searchParams.delete("url");
+ window.history.replaceState({},"",next.pathname+next.search+next.hash);
+}
+els.url.addEventListener("input",syncUrlParameter);
 els.generate.addEventListener("click",makeScript);els.generateBottom.addEventListener("click",makeScript);
 [els.filter,els.search,els.originals,els.hidden].forEach(el=>el.addEventListener("input",updateSelection));
 els.preset.addEventListener("change",()=>{els.filter.value=els.preset.value;updateSelection()});
 $("select-visible").addEventListener("click",()=>{filtered().forEach(f=>state.selected.add(f.name));updateSelection()});
 $("select-all").addEventListener("click",()=>{state.files.filter(f=>els.hidden.checked||!isAuxiliary(f)).forEach(f=>state.selected.add(f.name));updateSelection()});
 $("clear-selection").addEventListener("click",()=>{state.selected.clear();updateSelection()});
-$("download-script").addEventListener("click",()=>downloadText(els.output.value,state.scriptName));
+$("download-script").addEventListener("click",()=>downloadText(state.scriptContents||els.output.value,state.scriptName));
 $("copy-script").addEventListener("click",()=>copy(els.output.value));
-$("copy-command").addEventListener("click",()=>copy(els.command.value));
-const params=new URLSearchParams(location.search),initial=params.get("url");if(initial){els.url.value=initial;loadItem()}
+
+const currentUrl=new URL(window.location.href);
+const initial=currentUrl.searchParams.get("url")||currentUrl.searchParams.get("URL");
+if(initial){els.url.value=initial;loadItem()}
 })();
 </script>
 </body>
