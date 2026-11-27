@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate, max-age=0">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<meta name="theme-color" content="#0d1117">
+<title>Archive Downloader</title>
+<meta name="description" content="Generate terminal download scripts for Internet Archive items.">
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#111;--muted:#666;--panel:#f6f8fa;--border:#d0d7de;--input:#fff;--accent:#1a7f37;--accent2:#238636;--danger:#cf222e}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1117;--fg:#e6edf3;--muted:#8b949e;--panel:#161b22;--border:#30363d;--input:#0d1117;--accent:#238636;--accent2:#2ea043;--danger:#ffa198}}
+*{box-sizing:border-box}html,body{margin:0;padding:0}body{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--bg);color:var(--fg)}
+#bar{position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--border);padding:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+input,select,button,textarea{font:inherit;color:var(--fg);background:var(--input);border:1px solid var(--border);border-radius:4px;padding:7px}
+#item-url{flex:1 1 420px;min-width:220px}button{cursor:pointer;background:var(--panel)}button:hover{border-color:var(--accent)}button.primary{background:var(--accent);border-color:var(--accent);color:white}button:disabled{opacity:.45;cursor:not-allowed}
+#status{padding:7px 10px;color:var(--muted)}#status:empty{display:none}
+#wrap{max-width:1100px;margin:auto;padding:24px 24px 60px}.header{margin-bottom:20px}.header h1{font-size:19px;margin:0 0 4px;font-weight:650}.header p{margin:0;color:var(--muted)}
+.panel{background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:15px;margin:14px 0}.row{display:flex;gap:10px;align-items:end;flex-wrap:wrap}.field{display:flex;flex-direction:column;gap:5px;flex:1 1 180px}.field label,.small-label{font-weight:600}.field input,.field select{width:100%}
+.filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}.stats{color:var(--muted);margin:8px 0}.file-list{border:1px solid var(--border);border-radius:5px;max-height:440px;overflow:auto;background:var(--bg)}
+.file{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:9px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--border)}.file:last-child{border-bottom:0}.file-name{overflow-wrap:anywhere}.file-meta{color:var(--muted);font-size:11px;text-align:right}.file input{margin:0}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.muted{color:var(--muted)}.notice{font-size:12px;color:var(--muted)}.error{color:var(--danger);white-space:pre-wrap}.hidden{display:none!important}
+textarea{width:100%;min-height:150px;resize:vertical}.code{font-size:12px}.pill{display:inline-block;border:1px solid var(--border);border-radius:20px;padding:2px 8px;color:var(--muted);font-size:11px}
+@media(max-width:600px){#wrap{padding:16px 12px 40px}.file{grid-template-columns:22px minmax(0,1fr)}.file-meta{grid-column:2;text-align:left}}
+</style>
+</head>
+<body>
+<div id="bar">
+  <input id="item-url" type="url" placeholder="https://archive.org/details/item-identifier">
+  <button id="load" class="primary">Load item</button>
+  <button id="generate" disabled>Generate .sh</button>
+</div>
+<div id="status" role="status"></div>
+<main id="wrap">
+  <header class="header">
+    <h1>Archive Downloader</h1>
+    <p>Browse an Archive.org item, filter its files, and generate a terminal download script.</p>
+  </header>
+
+  <section class="panel">
+    <div class="row">
+      <div class="field" style="flex:2 1 300px">
+        <label for="filter">File extension filter</label>
+        <input id="filter" placeholder="e.g. mkv, mp4, pdf (leave blank for everything)">
+      </div>
+      <div class="field">
+        <label for="preset">Quick filter</label>
+        <select id="preset">
+          <option value="">Custom / all files</option>
+          <option value="mkv">MKV video</option><option value="mp4">MP4 video</option>
+          <option value="avi">AVI video</option><option value="mov">MOV video</option>
+          <option value="pdf">PDF documents</option><option value="epub">EPUB books</option>
+          <option value="zip,7z,rar">Archives</option><option value="iso,bin,cue">Disc images</option>
+          <option value="jpg,jpeg,png,webp">Images</option><option value="mp3,flac,wav,m4a">Audio</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="search">Search filenames</label>
+        <input id="search" placeholder="Search within item">
+      </div>
+    </div>
+    <div class="row" style="margin-top:12px;align-items:center">
+      <label><input type="checkbox" id="originals-only"> Original files only</label>
+      <label><input type="checkbox" id="include-hidden"> Include metadata / auxiliary files</label>
+      <span class="pill" id="selection-count">0 selected</span>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="row" style="justify-content:space-between;align-items:center">
+      <strong id="item-title">No item loaded</strong>
+      <span class="muted" id="item-id"></span>
+    </div>
+    <div class="stats" id="stats">Paste an Archive.org item URL above.</div>
+    <div class="row" style="margin:10px 0">
+      <button id="select-visible" disabled>Select visible</button>
+      <button id="clear-selection" disabled>Clear selection</button>
+      <button id="select-all" disabled>Select all matching</button>
+    </div>
+    <div class="file-list" id="files"><div class="muted" style="padding:14px">Your item files will appear here.</div></div>
+  </section>
+
+  <section class="panel">
+    <div class="filters">
+      <div class="field"><label for="folder">Download folder name</label><input id="folder" value="archive_download"></div>
+      <div class="field"><label for="script-name">Script filename</label><input id="script-name" value="download_archive.sh"></div>
+      <div class="field"><label for="delay">Delay between files (seconds)</label><input id="delay" type="number" min="0" max="60" value="1"></div>
+    </div>
+    <div class="actions">
+      <button id="generate-bottom" class="primary" disabled>Generate download script</button>
+    </div>
+    <p class="notice">The page creates a shell script; your browser cannot execute Terminal commands or run the script automatically. Download it, then use the command shown below.</p>
+    <div id="output-wrap" class="hidden">
+      <label class="small-label" for="script-output">Generated Bash script</label>
+      <textarea id="script-output" class="code" spellcheck="false" readonly></textarea>
+      <div class="actions">
+        <button id="download-script" class="primary">Download .sh file</button>
+        <button id="copy-script">Copy script</button>
+        <button id="copy-command">Copy Terminal command</button>
+      </div>
+      <p class="small-label">Run in Terminal</p>
+      <textarea id="terminal-command" class="code" rows="2" readonly></textarea>
+    </div>
+  </section>
+  <p class="notice">File listings are read from the public Archive.org Metadata API. Restricted downloads may still require an Archive.org login session; an IA-S3 access key is not a substitute for the logged-in cookies used for restricted playback/download access.</p>
+</main>
+<script>
+(function(){
+"use strict";
+const $=id=>document.getElementById(id);
+const state={identifier:"",metadata:null,files:[],visible:[],selected:new Set(),scriptName:"download_archive.sh"};
+const els={url:$("item-url"),load:$("load"),generate:$("generate"),generateBottom:$("generate-bottom"),filter:$("filter"),preset:$("preset"),search:$("search"),originals:$("originals-only"),hidden:$("include-hidden"),files:$("files"),status:$("status"),stats:$("stats"),title:$("item-title"),id:$("item-id"),count:$("selection-count"),folder:$("folder"),scriptName:$("script-name"),delay:$("delay"),output:$("script-output"),outputWrap:$("output-wrap"),command:$("terminal-command")};
+
+function status(s){els.status.textContent=s||""}
+function fail(s){status("Error: "+s);els.stats.className="stats error"}
+function parseIdentifier(value){
+  let u;try{u=new URL(value.trim())}catch(e){return ""}
+  if(!/(^|\.)archive\.org$/i.test(u.hostname))return "";
+  const parts=u.pathname.split("/").filter(Boolean);
+  if((parts[0]==="details"||parts[0]==="download")&&parts[1])return decodeURIComponent(parts[1]);
+  return "";
+}
+function bytes(n){n=Number(n)||0;if(!n)return "Size unknown";const units=["B","KB","MB","GB","TB"];let i=0;while(n>=1024&&i<units.length-1){n/=1024;i++}return n.toFixed(i?2:0)+" "+units[i]}
+function extOf(name){const base=name.split("/").pop();const i=base.lastIndexOf(".");return i>0?base.slice(i+1).toLowerCase():""}
+function isAuxiliary(f){return f.source!=="original"||f.name.startsWith("__")||f.name.startsWith("_")||f.name.endsWith("_meta.sqlite")||f.name.endsWith("_files.xml")||f.name.endsWith("_meta.xml")}
+function activeExtensions(){return els.filter.value.split(",").map(x=>x.trim().toLowerCase().replace(/^\./,"")).filter(Boolean)}
+function filtered(){
+ const exts=activeExtensions(),q=els.search.value.trim().toLowerCase();
+ return state.files.filter(f=>{
+  if(!els.hidden.checked&&isAuxiliary(f))return false;
+  if(els.originals.checked&&f.source!=="original")return false;
+  if(exts.length&&!exts.includes(extOf(f.name)))return false;
+  if(q&&!f.name.toLowerCase().includes(q))return false;
+  return true;
+ });
+}
+function updateSelection(){
+ const visible=filtered();state.visible=visible;
+ const selectedVisible=visible.filter(f=>state.selected.has(f.name)).length;
+ els.count.textContent=state.selected.size+" selected";
+ els.generate.disabled=els.generateBottom.disabled=state.selected.size===0;
+ els.stats.textContent=state.files.length+" files in item · "+visible.length+" match current filters · "+selectedVisible+" of these selected";
+ els.files.replaceChildren();
+ if(!visible.length){const d=document.createElement("div");d.className="muted";d.style.padding="14px";d.textContent="No files match these filters.";els.files.append(d);return}
+ const frag=document.createDocumentFragment();
+ visible.forEach(f=>{
+  const row=document.createElement("label");row.className="file";
+  const cb=document.createElement("input");cb.type="checkbox";cb.checked=state.selected.has(f.name);
+  cb.addEventListener("change",()=>{cb.checked?state.selected.add(f.name):state.selected.delete(f.name);updateSelection()});
+  const name=document.createElement("span");name.className="file-name";name.textContent=f.name;
+  const meta=document.createElement("span");meta.className="file-meta";meta.textContent=bytes(f.size)+(f.format?" · "+f.format:"");
+  row.append(cb,name,meta);frag.append(row);
+ });
+ els.files.append(frag);
+}
+async function loadItem(){
+ const id=parseIdentifier(els.url.value);
+ if(!id){fail("Enter a valid https://archive.org/details/IDENTIFIER URL.");return}
+ els.load.disabled=true;status("Fetching item metadata…");els.outputWrap.classList.add("hidden");
+ try{
+  const res=await fetch("https://archive.org/metadata/"+encodeURIComponent(id),{headers:{Accept:"application/json"}});
+  if(!res.ok)throw new Error("Archive.org returned HTTP "+res.status);
+  const data=await res.json();
+  if(data.error)throw new Error(data.error);
+  if(!Array.isArray(data.files))throw new Error("The metadata response did not contain a file list.");
+  state.identifier=id;state.metadata=data;state.files=data.files.filter(f=>f&&typeof f.name==="string").map(f=>({...f}));
+  state.selected.clear();
+  const title=data.metadata?.title||id;els.title.textContent=title;els.id.textContent=id;
+  els.folder.value=id.replace(/[^A-Za-z0-9._-]+/g,"_")+"_downloads";
+  $("select-visible").disabled=$("clear-selection").disabled=$("select-all").disabled=false;
+  updateSelection();status("Loaded "+state.files.length+" files from Archive.org.");
+ }catch(e){fail(e.message||String(e))}
+ finally{els.load.disabled=false}
+}
+function shellQuote(s){return "'"+String(s).replace(/'/g,"'\\''")+"'";}
+function safeFolder(s){return s.trim().replace(/[^A-Za-z0-9._-]+/g,"_").replace(/^\.+/,"")||"archive_download"}
+function makeScript(){
+ const chosen=state.files.filter(f=>state.selected.has(f.name));
+ if(!chosen.length)return;
+ const folder=safeFolder(els.folder.value);
+ const delay=Math.max(0,Math.min(60,Number(els.delay.value)||0));
+ const lines=[
+  "#!/usr/bin/env bash",
+  "set -u",
+  "",
+  "# Archive.org download script",
+  "# Item: "+state.identifier,
+  "# Files selected: "+chosen.length,
+  "",
+  'SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"',
+  'cd "$SCRIPT_DIR" || exit 1',
+  "OUT_DIR="+shellQuote(folder),
+  'mkdir -p "$OUT_DIR" || exit 1',
+  'echo "Downloading '+chosen.length+' file(s) from Archive.org..."',
+  ""
+ ];
+ chosen.forEach((f,i)=>{
+  const url="https://archive.org/download/"+encodeURIComponent(state.identifier)+"/"+f.name.split("/").map(encodeURIComponent).join("/");
+  lines.push('echo "['+(i+1)+'/'+chosen.length+'] '+f.name.replace(/["\\$`]/g,"\\$&")+'"');
+  lines.push("FILE_PATH="+ '"$OUT_DIR"/' + shellQuote(f.name));
+  lines.push('mkdir -p "$(dirname "$FILE_PATH")"');
+  lines.push("curl --fail --location --retry 3 --retry-all-errors --continue-at - --output "+'"$FILE_PATH" '+shellQuote(url));
+  lines.push('if [ "$?" -ne 0 ]; then echo "FAILED: '+f.name.replace(/["\\$`]/g,"\\$&")+'"; fi');
+  if(delay>0&&i<chosen.length-1)lines.push("sleep "+delay);
+  lines.push("");
+ });
+ lines.push('echo "Download run finished. Files are in: $OUT_DIR"');
+ lines.push('chmod +x "$0"');
+ lines.push("");
+ els.output.value=lines.join("\n");
+ const scriptName=(els.scriptName.value.trim()||"download_archive.sh").replace(/[^A-Za-z0-9._-]/g,"_");
+ state.scriptName=scriptName.endsWith(".sh")?scriptName:scriptName+".sh";
+ els.command.value="chmod +x "+shellQuote(state.scriptName)+" && ./"+shellQuote(state.scriptName);
+ els.outputWrap.classList.remove("hidden");status("Generated "+state.scriptName+" with "+chosen.length+" selected files.");
+}
+function downloadText(text,filename){
+ const blob=new Blob([text],{type:"text/x-shellscript;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
+ a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+}
+async function copy(text){try{await navigator.clipboard.writeText(text);status("Copied to clipboard.");}catch(e){const t=document.createElement("textarea");t.value=text;document.body.append(t);t.select();document.execCommand("copy");t.remove();status("Copied to clipboard.");}}
+els.load.addEventListener("click",loadItem);
+els.url.addEventListener("keydown",e=>{if(e.key==="Enter")loadItem()});
+els.generate.addEventListener("click",makeScript);els.generateBottom.addEventListener("click",makeScript);
+[els.filter,els.search,els.originals,els.hidden].forEach(el=>el.addEventListener("input",updateSelection));
+els.preset.addEventListener("change",()=>{els.filter.value=els.preset.value;updateSelection()});
+$("select-visible").addEventListener("click",()=>{filtered().forEach(f=>state.selected.add(f.name));updateSelection()});
+$("select-all").addEventListener("click",()=>{state.files.filter(f=>els.hidden.checked||!isAuxiliary(f)).forEach(f=>state.selected.add(f.name));updateSelection()});
+$("clear-selection").addEventListener("click",()=>{state.selected.clear();updateSelection()});
+$("download-script").addEventListener("click",()=>downloadText(els.output.value,state.scriptName));
+$("copy-script").addEventListener("click",()=>copy(els.output.value));
+$("copy-command").addEventListener("click",()=>copy(els.command.value));
+const params=new URLSearchParams(location.search),initial=params.get("url");if(initial){els.url.value=initial;loadItem()}
+})();
+</script>
+</body>
+</html>
